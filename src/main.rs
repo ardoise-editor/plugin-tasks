@@ -6,6 +6,7 @@
 mod engine;
 mod problems;
 mod runner;
+mod settings;
 mod text;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -23,7 +24,7 @@ use text::t;
 
 const PANEL: &str = "tasks";
 /// Lines of output kept; the oldest go first.
-const MAX_LINES: usize = 5000;
+const SETTINGS: &str = "settings";
 /// Lines of output drawn (the last ones).
 const SHOWN: usize = 400;
 /// The panel is drawn again at most this often while a task speaks.
@@ -68,6 +69,8 @@ struct Tasks {
     data_dir: PathBuf,
     /// The projects whose own `tasks.json` may run.
     trusted: BTreeSet<PathBuf>,
+    /// The page of Preferences › Plugins › Tasks.
+    page: settings::Page,
 }
 
 const PROJECT_MARKERS: &[&str] = &[
@@ -134,8 +137,9 @@ impl State {
             }
             self.lines.push(OutLine { text, at });
         }
-        if self.lines.len() > MAX_LINES {
-            let extra = self.lines.len() - MAX_LINES;
+        let most = settings::value(0) as usize;
+        if self.lines.len() > most {
+            let extra = self.lines.len() - most;
             self.lines.drain(..extra);
         }
     }
@@ -213,6 +217,14 @@ impl Tasks {
             workspace: Vec::new(),
             data_dir: PathBuf::new(),
             trusted: BTreeSet::new(),
+            page: settings::Page::default(),
+        }
+    }
+
+    /// What the page changed is kept.
+    fn keep_settings(&mut self, host: &Host) {
+        if self.page.keep(&self.data_dir).is_err() {
+            host.error(t(self.page.french, "not_saved"));
         }
     }
 
@@ -350,6 +362,8 @@ impl Plugin for Tasks {
         self.workspace = params.workspace.clone();
         self.data_dir = params.data_dir.clone();
         self.state().french = params.settings.locale.starts_with("fr");
+        self.page.french = params.settings.locale.starts_with("fr");
+        self.page.load(&self.data_dir);
         self.trusted = std::fs::read_to_string(self.trusted_file())
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
@@ -378,13 +392,59 @@ impl Plugin for Tasks {
     }
 
     fn panel_opened(&mut self, host: &Host, panel: &str) {
-        if panel == PANEL {
+        if panel == SETTINGS {
+            host.render(SETTINGS, self.page.view());
+        } else if panel == PANEL {
             self.refresh_choices();
             self.state().draw(host, true);
         }
     }
 
+    fn settings_mode(&mut self, host: &Host, draft: bool) {
+        self.page.waits = draft;
+        if draft {
+            host.settings_pending(SETTINGS, self.page.pending());
+        }
+    }
+
+    fn settings_apply(&mut self, host: &Host, panel: &str) {
+        if panel == SETTINGS {
+            self.keep_settings(host);
+            host.settings_pending(SETTINGS, 0);
+        }
+    }
+
+    fn settings_cancel(&mut self, host: &Host, panel: &str) {
+        if panel == SETTINGS {
+            self.page.cancel();
+            host.settings_pending(SETTINGS, 0);
+            host.render(SETTINGS, self.page.view());
+        }
+    }
+
+    fn settings_reset(&mut self, host: &Host, panel: &str) {
+        if panel == SETTINGS {
+            self.page.reset();
+            host.settings_pending(SETTINGS, self.page.pending());
+            host.render(SETTINGS, self.page.view());
+        }
+    }
+
     fn ui_event(&mut self, host: &Host, event: &UiEvent) {
+        if event.panel == SETTINGS {
+            if self
+                .page
+                .event(&event.action, event.text().unwrap_or_default())
+            {
+                if self.page.waits {
+                    host.settings_pending(SETTINGS, self.page.pending());
+                } else {
+                    self.keep_settings(host);
+                }
+                host.render(SETTINGS, self.page.view());
+            }
+            return;
+        }
         match event.action.as_str() {
             "task" => self.state().picked = event.text().map(str::to_string),
             "run" => {
@@ -430,6 +490,8 @@ impl Plugin for Tasks {
     }
 
     fn settings_changed(&mut self, host: &Host, settings: &Settings) {
+        self.page.french = settings.locale.starts_with("fr");
+        host.render(SETTINGS, self.page.view());
         let mut s = self.state();
         s.french = settings.locale.starts_with("fr");
         s.draw(host, true);
@@ -520,5 +582,18 @@ mod tests {
         let s = tasks.state();
         assert!(s.choices.iter().any(|t| t.name == "cargo build"));
         assert_eq!(s.picked.as_deref(), Some("cargo build"));
+    }
+
+    #[test]
+    fn the_output_keeps_the_most_recent_lines_up_to_the_setting() {
+        let _one = settings::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let mut s = State::default();
+        let most = settings::value(0) as usize;
+        s.add_lines((0..most + 10).map(|i| format!("line {i}")).collect());
+        assert_eq!(s.lines.len(), most);
+        assert_eq!(s.lines.last().unwrap().text, format!("line {}", most + 9));
+        assert_eq!(s.lines[0].text, "line 10");
     }
 }

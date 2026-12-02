@@ -19,7 +19,8 @@
       { "id": "tasks.stop", "title": { "en": "Tasks: Stop", "fr": "Tâches : arrêter" } }
     ],
     "panels": [
-      { "id": "tasks", "title": { "en": "Tasks", "fr": "Tâches" }, "icon": "", "location": "bottom" }
+      { "id": "tasks", "title": { "en": "Tasks", "fr": "Tâches" }, "icon": "", "location": "bottom" },
+      { "id": "settings", "title": { "en": "Tasks", "fr": "Tâches" }, "location": "settings" }
     ]
   }
 }

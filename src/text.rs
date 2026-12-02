@@ -20,6 +20,10 @@ pub fn t(french: bool, key: &str) -> &'static str {
             "This project has commands of its own. Run them? They are in",
             "Ce projet a ses propres commandes. Les lancer ? Elles sont dans",
         ),
+        "not_saved" => (
+            "The settings could not be saved",
+            "Les réglages n'ont pas pu être enregistrés",
+        ),
         _ => ("", ""),
     };
     if french {
@@ -34,8 +38,19 @@ mod tests {
     #[test]
     fn every_text_exists_in_both_languages() {
         for key in [
-            "pick", "run", "stop", "rerun", "clear", "none", "running", "ok", "failed", "ended",
-            "stopped", "trust",
+            "pick",
+            "run",
+            "stop",
+            "rerun",
+            "clear",
+            "none",
+            "running",
+            "ok",
+            "failed",
+            "ended",
+            "stopped",
+            "trust",
+            "not_saved",
         ] {
             assert!(
                 !super::t(false, key).is_empty() && !super::t(true, key).is_empty(),
